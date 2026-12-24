@@ -15,6 +15,7 @@ const (
 )
 
 // Check 以本地规则为准，并结合模型给出的 risk 取更严格的结果。
+// 危险操作只给出风险提示并要求确认（Confirm）；只有无法安全使用的输出才拦截（Block）。
 func Check(cmd string, modelRisk string, extraBlocked []string) (Verdict, string) {
 	cmd = strings.TrimSpace(cmd)
 	if cmd == "" {
@@ -23,10 +24,12 @@ func Check(cmd string, modelRisk string, extraBlocked []string) (Verdict, string
 	if reason, ok := checkControlChars(cmd); ok {
 		return Block, reason
 	}
-	if reason, ok := checkBlocked(cmd, extraBlocked); ok {
-		return Block, reason
+	local, reason := Allow, ""
+	if danger, ok := checkDangerous(cmd, extraBlocked); ok {
+		local, reason = Confirm, "高风险操作："+danger
+	} else {
+		local, reason = checkConfirm(cmd)
 	}
-	local, reason := checkConfirm(cmd)
 	modelVerdict, modelReason := riskVerdict(modelRisk)
 	if modelVerdict > local {
 		return modelVerdict, modelReason
@@ -46,13 +49,13 @@ func checkControlChars(cmd string) (string, bool) {
 	return "", false
 }
 
-type blockedRule struct {
+type dangerousRule struct {
 	name   string
 	reason string
 	match  func(string) bool
 }
 
-var blockedRules = []blockedRule{
+var dangerousRules = []dangerousRule{
 	{
 		name:   "fork-bomb",
 		reason: "疑似 fork 炸弹",
@@ -62,42 +65,42 @@ var blockedRules = []blockedRule{
 	},
 	{
 		name:   "mkfs",
-		reason: "禁止格式化文件系统（mkfs）",
+		reason: "会格式化文件系统（mkfs）",
 		match: func(cmd string) bool {
 			return mkfsRe.MatchString(cmd)
 		},
 	},
 	{
 		name:   "dd-device",
-		reason: "禁止用 dd 直接写入块设备",
+		reason: "用 dd 直接写入块设备",
 		match: func(cmd string) bool {
 			return ddDeviceRe.MatchString(cmd)
 		},
 	},
 	{
 		name:   "rm-critical",
-		reason: "禁止递归删除根目录、家目录或系统目录",
+		reason: "递归删除根目录、家目录或系统目录",
 		match: func(cmd string) bool {
 			return matchDangerousRM(cmd)
 		},
 	},
 	{
 		name:   "download-exec",
-		reason: "禁止下载后直接执行的管道命令",
+		reason: "下载后直接执行的管道命令",
 		match: func(cmd string) bool {
 			return downloadExecRe.MatchString(cmd)
 		},
 	},
 	{
 		name:   "sensitive-file",
-		reason: "禁止写入系统敏感文件",
+		reason: "写入系统敏感文件",
 		match: func(cmd string) bool {
 			return matchSensitiveFileWrite(cmd)
 		},
 	},
 	{
 		name:   "system-dir-write",
-		reason: "禁止覆盖系统目录",
+		reason: "覆盖系统目录",
 		match: func(cmd string) bool {
 			cleaned := stripSafeDevRedirects(cmd)
 			return systemDirWriteRe.MatchString(cleaned)
@@ -217,8 +220,8 @@ func stripSafeDevRedirects(cmd string) string {
 
 var safeDevRedirectRe = regexp.MustCompile(`>>?\s*/dev/(null|stdout|stderr|tty|fd/[0-9]+)\b`)
 
-func checkBlocked(cmd string, extraBlocked []string) (string, bool) {
-	for _, rule := range blockedRules {
+func checkDangerous(cmd string, extraBlocked []string) (string, bool) {
+	for _, rule := range dangerousRules {
 		if rule.match(cmd) {
 			return rule.reason, true
 		}
@@ -229,7 +232,7 @@ func checkBlocked(cmd string, extraBlocked []string) (string, bool) {
 			continue
 		}
 		if re.MatchString(cmd) {
-			return fmt.Sprintf("命中自定义拦截规则 %q", pattern), true
+			return fmt.Sprintf("命中自定义风险规则 %q", pattern), true
 		}
 	}
 	return "", false
@@ -337,16 +340,15 @@ func stripQuotes(s string) string {
 
 func riskVerdict(risk string) (Verdict, string) {
 	switch strings.ToLower(strings.TrimSpace(risk)) {
-	case "safe", "":
-		if strings.TrimSpace(risk) == "" {
-			return Block, "模型未给出可识别的风险等级"
-		}
+	case "safe":
 		return Allow, ""
 	case "write":
 		return Confirm, "模型标记为修改类操作"
 	case "destructive":
-		return Block, "模型标记为破坏性操作"
+		return Confirm, "模型标记为破坏性操作"
+	case "":
+		return Confirm, "模型未给出风险等级，请确认后再执行"
 	default:
-		return Block, "模型给出的风险等级无法识别"
+		return Confirm, "模型给出的风险等级无法识别，请确认后再执行"
 	}
 }

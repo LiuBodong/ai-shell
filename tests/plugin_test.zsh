@@ -234,6 +234,32 @@ else
 fi
 zpty_expect "PROMPT> " 5
 
+print "测试 9：风险命令提示确认后才进入缓冲区"
+send "export FAKE_MODE=ok; export FAKE_RC=10; export FAKE_STDERR='aishell: 风险提示：测试风险（请确认后再执行）'"
+zpty_expect "PROMPT> " 5
+rm -f "$FLAG"
+send "nosuchrisk"
+if zpty_expect "风险提示" 10; then
+  pass "显示风险提示"
+else
+  fail "没有显示风险提示"
+fi
+zpty_expect "exec_flag" 5
+if zpty_expect "是否自动修复？" 5; then
+  pass "风险命令仍弹出确认提示"
+else
+  fail "风险命令没有弹出确认提示"
+fi
+send_keys $'y\n'
+zpty_expect "exec_flag" 5
+sleep 0.3
+[[ -e $FLAG ]] && fail "风险命令在确认前被自动执行了" || pass "风险命令在确认前未执行"
+send_keys $'\n'
+zpty_expect "PROMPT> " 5
+[[ -e $FLAG ]] && pass "确认并回车后执行风险命令" || fail "确认后没有执行风险命令"
+send "export FAKE_RC=0; export FAKE_STDERR=''"
+zpty_expect "PROMPT> " 5
+
 print
 print "通过 $PASS 项，失败 $FAIL 项"
 (( FAIL == 0 ))

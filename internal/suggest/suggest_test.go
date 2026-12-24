@@ -66,8 +66,22 @@ func TestSuggestConfirmAndBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Verdict != policy.Block {
-		t.Fatalf("expected block, got %+v", res)
+	if res.Verdict != policy.Confirm {
+		t.Fatalf("dangerous command should require confirmation, got %+v", res)
+	}
+	if !strings.Contains(res.Reason, "高风险操作") {
+		t.Fatalf("expected high risk reason, got %+v", res)
+	}
+
+	runner = newRunner(func(ctx context.Context, system, user string) (llm.Result, error) {
+		return llm.Result{Command: "ls -la", Risk: "destructive"}, nil
+	})
+	res, err = runner.Suggest(context.Background(), Options{Mode: "nl", Input: "看看"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Verdict != policy.Confirm {
+		t.Fatalf("model destructive risk should require confirmation, got %+v", res)
 	}
 }
 
@@ -144,8 +158,8 @@ func TestSuggestExtraBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Verdict != policy.Block {
-		t.Fatalf("expected extra rule block, got %+v", res)
+	if res.Verdict != policy.Confirm {
+		t.Fatalf("extra rule should require confirmation, got %+v", res)
 	}
 }
 
