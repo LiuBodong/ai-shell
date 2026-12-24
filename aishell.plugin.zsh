@@ -30,6 +30,20 @@ if [[ -n $XDG_RUNTIME_DIR && -d $XDG_RUNTIME_DIR && -w $XDG_RUNTIME_DIR ]]; then
 else
   _AISHELL_PENDING=${TMPDIR:-/tmp}/aishell-${UID}-$$.pending
 fi
+# 先收下 CLI 的解释与风险提示，再和建议命令排版成一张卡片
+typeset -g _AISHELL_NOTES=${_AISHELL_PENDING%.pending}.notes _AISHELL_LAST_NOTES=""
+
+typeset -g _AISHELL_C_BOLD="" _AISHELL_C_DIM="" _AISHELL_C_CYAN="" \
+           _AISHELL_C_GREEN="" _AISHELL_C_YELLOW="" _AISHELL_C_RED="" _AISHELL_C_RESET=""
+if [[ -z ${NO_COLOR:-} && -z ${AISHELL_NO_COLOR:-} && -t 1 ]]; then
+  _AISHELL_C_BOLD=$'\e[1m'
+  _AISHELL_C_DIM=$'\e[2m'
+  _AISHELL_C_CYAN=$'\e[36m'
+  _AISHELL_C_GREEN=$'\e[32m'
+  _AISHELL_C_YELLOW=$'\e[33m'
+  _AISHELL_C_RED=$'\e[31m'
+  _AISHELL_C_RESET=$'\e[0m'
+fi
 
 # 已有 command_not_found_handler（如 OMZ 的 command-not-found 插件）先备份
 if (( ! ${+_AISHELL_LOADED} )) && (( $+functions[command_not_found_handler] )); then
@@ -45,6 +59,7 @@ _aishell_call() {
   alias_names=(${(k)aliases})
   function_names=(${(k)functions})
   builtin_names=(${(k)builtins})
+  : >| "$_AISHELL_NOTES" 2>/dev/null
   _AISHELL_INSIDE=1
   out=$("$AISHELL_BIN" suggest \
           --mode "$mode" \
@@ -57,18 +72,40 @@ _aishell_call() {
           --aliases "${(j:,:)alias_names}" \
           --functions "${(j:,:)function_names}" \
           --builtins "${(j:,:)builtin_names}" \
-          2>/dev/tty)
+          2>"$_AISHELL_NOTES")
   rc=$?
   _AISHELL_INSIDE=0
+  _AISHELL_LAST_NOTES=$(<"$_AISHELL_NOTES")
+  rm -f -- "$_AISHELL_NOTES" 2>/dev/null
   (( rc == 0 || rc == 10 )) || return $rc
   [[ -n $out ]] || return 1
   REPLY=$out
 }
 
+_aishell_print_notes() {
+  local line
+  [[ -n $_AISHELL_LAST_NOTES ]] || return 0
+  print -r -- "" >/dev/tty
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    case $line in
+      *"已拦截"*)   print -r -- "  ${_AISHELL_C_RED}$line${_AISHELL_C_RESET}" >/dev/tty ;;
+      *"风险提示"*) print -r -- "  ${_AISHELL_C_YELLOW}$line${_AISHELL_C_RESET}" >/dev/tty ;;
+      *)            print -r -- "  $line" >/dev/tty ;;
+    esac
+  done <<< "$_AISHELL_LAST_NOTES"
+}
+
 _aishell_confirm() {
   local ans
-  print -r -- "aishell: 建议命令：$REPLY" >/dev/tty
-  print -n "aishell: 是否自动修复？[Y/n] " >/dev/tty
+  print -r -- "" >/dev/tty
+  print -r -- "${_AISHELL_C_CYAN}── aishell 建议 ──────────────────────────────${_AISHELL_C_RESET}" >/dev/tty
+  print -r -- "  ${_AISHELL_C_BOLD}建议命令${_AISHELL_C_RESET}" >/dev/tty
+  print -r -- "    ${_AISHELL_C_GREEN}${REPLY}${_AISHELL_C_RESET}" >/dev/tty
+  _aishell_print_notes
+  print -r -- "${_AISHELL_C_DIM}──────────────────────────────────────────────${_AISHELL_C_RESET}" >/dev/tty
+  print -r -- "  ${_AISHELL_C_DIM}确认后只填入命令行，不会自动执行；再按一次回车才运行${_AISHELL_C_RESET}" >/dev/tty
+  print -rn -- "  ${_AISHELL_C_BOLD}是否自动修复？[Y/n]${_AISHELL_C_RESET} " >/dev/tty
   IFS= read -r ans </dev/tty || return 1
   ans=${ans//[[:space:]]/}
   [[ -z $ans || ${ans:0:1} == [yY] ]]

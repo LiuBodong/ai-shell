@@ -52,6 +52,19 @@ zsh 插件（aishell.plugin.zsh）
 3. 按回车或 `y` 确认后，命令被放进命令行缓冲区（**不自动执行**），再按一次回车才真正运行；按 `n` 或其他内容取消。
 4. 命令不存在时如果取消、AI 失败或输出不可用，回退显示原生报错（有 OMZ 的 `command-not-found` 插件时回退到它的处理器）。
 
+建议以卡片形式展示，解释和风险提示和建议命令排在一起，终端支持颜色时自动高亮（设置 `NO_COLOR=1` 或 `AISHELL_NO_COLOR=1` 可关闭）：
+
+```
+── aishell 建议 ──────────────────────────────
+  建议命令
+    ls -la /tmp
+
+  按修改时间倒序列出 /tmp 下的文件
+──────────────────────────────────────────────
+  确认后只填入命令行，不会自动执行；再按一次回车才运行
+  是否自动修复？[Y/n] 
+```
+
 其他规则：
 
 - **绝不自动执行。** 确认后也只是写进缓冲区，用户可以继续修改。
@@ -146,8 +159,9 @@ _aishell_call() {
 
 _aishell_confirm() {
   local ans
-  print -r -- "aishell: 建议命令：$REPLY" >/dev/tty
-  print -n "aishell: 是否自动修复？[Y/n] " >/dev/tty
+  # 实际实现会把 stderr 的解释/风险一并排版成卡片，这里只示意确认流程
+  print -r -- "aishell 建议：$REPLY" >/dev/tty
+  print -n "是否自动修复？[Y/n] " >/dev/tty
   IFS= read -r ans </dev/tty || return 1
   ans=${ans//[[:space:]]/}
   [[ -z $ans || ${ans:0:1} == [yY] ]]

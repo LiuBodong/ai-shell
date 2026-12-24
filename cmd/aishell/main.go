@@ -134,15 +134,15 @@ func writeResult(stdout, stderr io.Writer, result suggest.Result) {
 	case policy.Confirm:
 		fmt.Fprintln(stdout, result.Command)
 		writeExplanation(stderr, result.Explanation)
-		fmt.Fprintf(stderr, "aishell: 风险提示：%s（请确认后再执行）\n", result.Reason)
+		fmt.Fprintf(stderr, "⚠ 风险提示：%s（请确认后再执行）\n", result.Reason)
 	case policy.Block:
-		fmt.Fprintf(stderr, "aishell: 已拦截：%s\n", result.Reason)
+		fmt.Fprintf(stderr, "✗ 已拦截：%s\n", result.Reason)
 	}
 }
 
 func writeExplanation(stderr io.Writer, explanation string) {
 	if strings.TrimSpace(explanation) != "" {
-		fmt.Fprintf(stderr, "aishell: %s\n", explanation)
+		fmt.Fprintln(stderr, explanation)
 	}
 }
 
